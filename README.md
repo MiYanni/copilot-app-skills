@@ -16,3 +16,26 @@ The skill source is in `.copilot\skills\copilot-attribution\SKILL.md`. To use it
 [azdo-readable-links](.copilot/skills/azdo-readable-links/SKILL.md) makes Azure DevOps links intended for people (chat responses, Markdown and other documentation, PR and issue descriptions, comments, work items, and commit messages) use project and repository names instead of GUIDs, and web UI URLs instead of REST API URLs. For example, it writes `https://dev.azure.com/dnceng/internal/_git/dotnet-dotnet/pullrequest/69429` rather than the equivalent `.../_git/ddda0dd6-918f-48ba-ba8f-730d9d8c9320/pullrequest/69429`. Copilot resolves GUIDs to names through read-only `az rest` calls instead of guessing, and reports when a name cannot be resolved. GUID-based links remain fine in code, configuration, scripts, and API calls. Install it by copying the `azdo-readable-links` directory into your user-level `.copilot\skills` directory.
 
 [child-session-delegation](.copilot/skills/child-session-delegation/SKILL.md) guides coordinators (persistent Projects and other sessions that create child sessions) when a new request arrives while children are working. Copilot decides on its own whether the request is a separate workstream, such as new features while a child runs long tests, and gives that work its own new child session instead of piling it onto the busy one. Follow-ups go back to the child that already owns the work. In Autopilot mode, new child sessions start right away without asking; in other modes, Copilot briefly says a new session is starting and then starts it. When several children push to the same branch (for example, `main`), each is told to pull and rebase before every push. A replayable [test scenario](.copilot/skills/child-session-delegation/TEST.md) checks whether the coordinator already behaves this way without the skill, which would mean the skill is no longer needed. Install it by copying the `child-session-delegation` directory into your user-level `.copilot\skills` directory.
+
+## Skill scenario tests
+
+A skill can have a `TEST.md` next to its `SKILL.md` that describes a scenario where the skill should change Copilot's behavior. Each scenario runs twice, in parallel:
+
+- **With the skill**, the scenario is expected to pass.
+- **Without the skill**, it is expected to fail. If it passes, Copilot already behaves this way, and the skill is no longer needed.
+
+Each run is a headless Copilot CLI session with its own empty `COPILOT_HOME`, so your personal skills, plugins, memories, and MCP servers don't affect it; only the with-skill run gets the skill. The run gets the `## Setup` and then each `## Steps` item as a separate event, and acts through simulated versions of the tools listed in `## Tools` (`eng/sim-mcp-server.ps1` records every call and changes nothing real). It never sees the pass criteria. A separate judge run then grades the recorded tool calls and replies against `## Pass criteria` and `## Fail signals`, without knowing which variant it's grading, and returns a JSON verdict. See [child-session-delegation's TEST.md](.copilot/skills/child-session-delegation/TEST.md) for the format.
+
+The scenario tests use AI credits and take several minutes per skill, so they only run when you opt in. They require PowerShell 7, Pester 5 or later (`Install-Module Pester -Scope CurrentUser`), and the Copilot CLI signed in:
+
+```powershell
+Invoke-Pester ./tests                                   # Offline tests only; the scenario tests are skipped.
+$env:SKILL_TESTS_RUN = '1'; Invoke-Pester ./tests       # Also runs every TEST.md scenario.
+$env:SKILL_TESTS_SKILL = 'child-session-delegation'     # Optional: only these skills (comma-separated).
+$env:SKILL_TESTS_MODEL = '<model>'                      # Optional: the model for every run.
+./eng/skill-tests.ps1 -Action Run -Skill child-session-delegation -Variant Without   # One skill and variant, without Pester.
+```
+
+Each run writes a `results.md` with the verdicts and the judge's evidence, plus the transcripts and recorded tool calls, under `%TEMP%\skill-tests`. When a result differs from what's expected, the test fails with a prompt for an AI agent (see [AGENTS.md](AGENTS.md)). The agent starts a child session that confirms the result with another run, then opens a draft pull request: `[skill-obsolete] <skill>` to delete the skill when it passes without the skill, or `[skill-fix] <skill>` to fix it when it fails with the skill. If that pull request already exists, the child adds a collapsed results comment instead, or edits the one it posted before, so each user has one results comment per pull request.
+
+The scenarios run against simulated tools, not the real GitHub Copilot app, and AI runs vary from one run to the next, so treat a single unexpected result as a signal to confirm rather than as proof.
