@@ -3,6 +3,7 @@
 copilot-app-skills holds reusable skills for the GitHub Copilot app. Each skill is in `.copilot/skills/<name>/SKILL.md`, and a skill can have a `TEST.md` scenario next to it.
 
 - **Test:** `Invoke-Pester ./tests` (Pester 5 or later) runs the offline tests. The skill scenario tests are opt-in: set `SKILL_TESTS_RUN=1` to run them. They use the Copilot CLI and AI credits, and take several minutes per skill. See the README.
+- **Every skill needs a TEST.md.** An offline test fails when a `.copilot/skills/<name>/SKILL.md` has no `TEST.md` next to it. When you add a skill, write its scenario in the same format (see `child-session-delegation/TEST.md`), run `./eng/skill-tests.ps1 -Action Run -Skill <name>`, and commit the skill only if the scenario passes with it and fails without it. Record the run in the TEST.md's `## Results` table.
 - **Commits:** commit directly to `main`.
 
 ## When a skill scenario test fails

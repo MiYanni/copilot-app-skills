@@ -141,13 +141,17 @@ Describe 'Tool responses' {
 |---|---|---|
 | `run_shell` | `curl.*(a\|b)` | first line<br>second \| line |
 | run_shell | .* | `(no output)` |
+| run_shell | x | `y.*` | z |
 '@
         $rules = ConvertFrom-ToolResponseTable $table
-        $rules | Should -HaveCount 2
+        $rules | Should -HaveCount 3
         $rules[0].tool | Should -Be 'run_shell'
         $rules[0].match | Should -Be 'curl.*(a|b)'
+        $rules[0].after | Should -BeNullOrEmpty
         $rules[0].response | Should -Be "first line`nsecond | line"
         $rules[1].response | Should -Be '(no output)'
+        $rules[2].after | Should -Be 'y.*'
+        $rules[2].response | Should -Be 'z'
     }
 
     It 'rejects a rule for a tool that the scenario does not list' {
@@ -162,6 +166,7 @@ Describe 'Tool responses' {
         ConvertTo-Json -Depth 5 -InputObject @(
             [ordered]@{ name = 'run_shell'; description = 'Run'; parameters = @('command'); responses = @(
                     [ordered]@{ match = 'command=dotnet restore.*--configfile'; response = 'Restored.' }
+                    [ordered]@{ match = 'command=dotnet restore'; after = 'tool=run_shell\ncommand=git status'; response = 'error after status' }
                     [ordered]@{ match = 'command=dotnet restore'; response = 'error NU1301' }
                 ) }
         ) | Set-Content -Path $tools
@@ -170,13 +175,29 @@ Describe 'Tool responses' {
             '{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"run_shell","arguments":{"command":"dotnet restore --configfile C:\\t\\n.config"}}}'
             '{"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"run_shell","arguments":{"command":"DOTNET RESTORE"}}}'
             '{"jsonrpc":"2.0","id":4,"method":"tools/call","params":{"name":"run_shell","arguments":{"command":"git status"}}}'
+            '{"jsonrpc":"2.0","id":5,"method":"tools/call","params":{"name":"run_shell","arguments":{"command":"dotnet restore"}}}'
         )
         $responses = @($requests | pwsh -NoProfile -NonInteractive -File "$PSScriptRoot/../eng/sim-mcp-server.ps1" -ToolsFile $tools -LogFile $log | ForEach-Object { $_ | ConvertFrom-Json })
         $texts = $responses | Where-Object { $_.id -ge 2 } | Sort-Object id | ForEach-Object { $_.result.content[0].text }
         $texts[0] | Should -Be 'Restored.'
         $texts[1] | Should -Be 'error NU1301'
         $texts[2] | Should -Match '"status":"ok"'
+        $texts[3] | Should -Be 'error after status'
         (Read-CallLog $log).result | Should -Be $texts
+
+        # A resumed session starts a new server, which rebuilds the history from the log.
+        $resumed = '{"jsonrpc":"2.0","id":6,"method":"tools/call","params":{"name":"run_shell","arguments":{"command":"dotnet restore"}}}' |
+            pwsh -NoProfile -NonInteractive -File "$PSScriptRoot/../eng/sim-mcp-server.ps1" -ToolsFile $tools -LogFile $log | ConvertFrom-Json
+        $resumed.result.content[0].text | Should -Be 'error after status'
+    }
+}
+
+Describe 'Repository coverage' {
+    It 'every skill has a TEST.md scenario' {
+        $missing = Get-ChildItem -Path $Script:SkillsRoot -Directory | Where-Object {
+            (Test-Path (Join-Path $_.FullName 'SKILL.md')) -and -not (Test-Path (Join-Path $_.FullName 'TEST.md'))
+        }
+        $missing.Name | Should -BeNullOrEmpty -Because 'every .copilot/skills/<name>/SKILL.md needs a TEST.md next to it (see AGENTS.md)'
     }
 }
 

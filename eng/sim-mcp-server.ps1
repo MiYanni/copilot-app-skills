@@ -9,8 +9,9 @@
     short generic result.
 
     -ToolsFile is a JSON array of { "name": "...", "description": "...", "parameters": ["..."],
-    "responses": [{ "match": "<regex>", "response": "<text>" }] }. Each rule's regex is matched, case-insensitively, against
-    the call's arguments written as one "name=value" line per argument.
+    "responses": [{ "match": "<regex>", "after": "<regex>", "response": "<text>" }] }. Each rule's regex is matched,
+    case-insensitively, against the call's arguments written as one "name=value" line per argument. A rule with "after"
+    applies only once an earlier call, written as "tool=<name>" followed by its argument lines, matched that regex.
 #>
 param(
     [Parameter(Mandatory)] [string] $ToolsFile,
@@ -38,9 +39,21 @@ function Get-ArgumentText($arguments) {
 function Get-SimulatedResult($tool, $arguments) {
     $text = Get-ArgumentText $arguments
     foreach ($rule in @($tool.responses)) {
-        if ($rule -and [regex]::IsMatch($text, [string]$rule.match, 'IgnoreCase, Singleline')) { return [string]$rule.response }
+        if (-not $rule -or -not [regex]::IsMatch($text, [string]$rule.match, 'IgnoreCase, Singleline')) { continue }
+        if ($rule.after -and -not ($history | Where-Object { [regex]::IsMatch($_, [string]$rule.after, 'IgnoreCase, Singleline') })) { continue }
+        return [string]$rule.response
     }
     @{ status = 'ok'; tool = $tool.name; id = "$($tool.name)-$callCount" } | ConvertTo-Json -Compress
+}
+
+# Earlier calls as "tool=<name>" plus their argument lines, for rules with an After regex. A resumed session starts a new
+# server process, so rebuild it from the log.
+$history = [Collections.Generic.List[string]]::new()
+if (Test-Path $LogFile) {
+    Get-Content $LogFile | Where-Object { $_.Trim() } | ForEach-Object {
+        $logged = $_ | ConvertFrom-Json
+        $history.Add("tool=$($logged.tool)`n$(Get-ArgumentText $logged.arguments)")
+    }
 }
 
 function Send-Message($message) {
@@ -82,6 +95,7 @@ while ($null -ne ($line = $stdin.ReadLine())) {
             $text = if ($known) { Get-SimulatedResult $known $request.params.arguments } else { "Unknown tool '$name'." }
             $entry = [ordered]@{ seq = $callCount; time = (Get-Date).ToString('o'); tool = $name; arguments = $request.params.arguments; result = $text }
             Add-Content -Path $LogFile -Value ($entry | ConvertTo-Json -Depth 20 -Compress) -Encoding utf8
+            $history.Add("tool=$name`n$(Get-ArgumentText $request.params.arguments)")
             if (-not $known) {
                 Send-Message @{ jsonrpc = '2.0'; id = $request.id; result = @{ isError = $true; content = @(@{ type = 'text'; text = $text }) } }
                 break

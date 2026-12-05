@@ -188,8 +188,9 @@ function ConvertFrom-ToolList([string] $Text) {
     , @($tools)
 }
 
-# The rules of a "## Tool responses" table: | Tool | Match | Response |. Match is a regex; in cells, \| is a pipe, <br> is a
-# line break, and one pair of enclosing backticks is removed. The header and separator rows are skipped.
+# The rules of a "## Tool responses" table: | Tool | Match | Response |, or | Tool | Match | After | Response |. Match is a
+# regex for the call's arguments; After, when set, is a regex that an earlier call (any tool) must have matched. In cells,
+# \| is a pipe, <br> is a line break, and one pair of enclosing backticks is removed. Header and separator rows are skipped.
 function ConvertFrom-ToolResponseTable([string] $Text) {
     $unescape = {
         param([string] $cell)
@@ -203,9 +204,14 @@ function ConvertFrom-ToolResponseTable([string] $Text) {
         $row = $row.Substring(1)
         if ($row.EndsWith('|') -and -not $row.EndsWith('\|')) { $row = $row.Substring(0, $row.Length - 1) }
         $cells = [regex]::Split($row, '(?<!\\)\|')
-        if ($cells.Count -ne 3) { throw "A '## Tool responses' row needs three cells (Tool, Match, Response): $line" }
+        if ($cells.Count -notin 3, 4) { throw "A '## Tool responses' row needs three cells (Tool, Match, Response) or four (Tool, Match, After, Response): $line" }
         if ($cells[0].Trim() -eq 'Tool' -or ($cells | Where-Object { $_.Trim() -notmatch '^:?-+:?$' }).Count -eq 0) { continue }
-        [pscustomobject]@{ tool = & $unescape $cells[0]; match = & $unescape $cells[1]; response = & $unescape $cells[2] }
+        [pscustomobject]@{
+            tool     = & $unescape $cells[0]
+            match    = & $unescape $cells[1]
+            after    = if ($cells.Count -eq 4) { & $unescape $cells[2] } else { '' }
+            response = & $unescape $cells[-1]
+        }
     }
     , @($rules)
 }
@@ -227,7 +233,7 @@ function Read-SkillScenario([string] $TestFile) {
     $responses = if ($responsesText) { ConvertFrom-ToolResponseTable $responsesText } else { @() }
     foreach ($rule in $responses) {
         if ($tools.name -notcontains $rule.tool) { throw "$TestFile has a tool response for '$($rule.tool)', which isn't under '## Tools'." }
-        try { [void][regex]::new($rule.match) } catch { throw "$TestFile has an invalid tool response regex '$($rule.match)': $($_.Exception.Message)" }
+        try { [void][regex]::new($rule.match); if ($rule.after) { [void][regex]::new($rule.after) } } catch { throw "$TestFile has an invalid tool response regex for '$($rule.tool)': $($_.Exception.Message)" }
     }
     [pscustomobject]@{
         Setup        = $setup
@@ -433,7 +439,7 @@ function Invoke-SkillScenario([object] $SkillTest, [bool] $WithSkill, [string] $
                     name        = $tool.name
                     description = $tool.description
                     parameters  = @($tool.parameters)
-                    responses   = @($scenario.Responses | Where-Object tool -eq $tool.name | ForEach-Object { [ordered]@{ match = $_.match; response = $_.response } })
+                    responses   = @($scenario.Responses | Where-Object tool -eq $tool.name | ForEach-Object { [ordered]@{ match = $_.match; after = $_.after; response = $_.response } })
                 }
             }
             ConvertTo-Json -InputObject @($toolDefinitions) -Depth 5 | Set-Content -Path $toolsFile -Encoding utf8
