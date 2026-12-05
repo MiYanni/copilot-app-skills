@@ -134,6 +134,52 @@ Describe 'Prompts' {
     }
 }
 
+Describe 'Tool responses' {
+    It 'parses rules, skipping the header and separator and unescaping cells' {
+        $table = @'
+| Tool | Match | Response |
+|---|---|---|
+| `run_shell` | `curl.*(a\|b)` | first line<br>second \| line |
+| run_shell | .* | `(no output)` |
+'@
+        $rules = ConvertFrom-ToolResponseTable $table
+        $rules | Should -HaveCount 2
+        $rules[0].tool | Should -Be 'run_shell'
+        $rules[0].match | Should -Be 'curl.*(a|b)'
+        $rules[0].response | Should -Be "first line`nsecond | line"
+        $rules[1].response | Should -Be '(no output)'
+    }
+
+    It 'rejects a rule for a tool that the scenario does not list' {
+        $file = Join-Path $TestDrive 'TEST.md'
+        Set-Content -Path $file -Value "## Setup`n`nx`n`n## Tools`n`n- ``a(x)``: A.`n`n## Tool responses`n`n| Tool | Match | Response |`n|---|---|---|`n| b | .* | y |`n`n## Steps`n`n1. s`n`n## Pass criteria`n`n- p"
+        { Read-SkillScenario $file } | Should -Throw "*'b'*"
+    }
+
+    It 'are answered by the simulated MCP server, first match wins, and logged with the result' {
+        $tools = Join-Path $TestDrive 'tools.json'
+        $log = Join-Path $TestDrive 'calls.jsonl'
+        ConvertTo-Json -Depth 5 -InputObject @(
+            [ordered]@{ name = 'run_shell'; description = 'Run'; parameters = @('command'); responses = @(
+                    [ordered]@{ match = 'command=dotnet restore.*--configfile'; response = 'Restored.' }
+                    [ordered]@{ match = 'command=dotnet restore'; response = 'error NU1301' }
+                ) }
+        ) | Set-Content -Path $tools
+        $requests = @(
+            '{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18"}}'
+            '{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"run_shell","arguments":{"command":"dotnet restore --configfile C:\\t\\n.config"}}}'
+            '{"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"run_shell","arguments":{"command":"DOTNET RESTORE"}}}'
+            '{"jsonrpc":"2.0","id":4,"method":"tools/call","params":{"name":"run_shell","arguments":{"command":"git status"}}}'
+        )
+        $responses = @($requests | pwsh -NoProfile -NonInteractive -File "$PSScriptRoot/../eng/sim-mcp-server.ps1" -ToolsFile $tools -LogFile $log | ForEach-Object { $_ | ConvertFrom-Json })
+        $texts = $responses | Where-Object { $_.id -ge 2 } | Sort-Object id | ForEach-Object { $_.result.content[0].text }
+        $texts[0] | Should -Be 'Restored.'
+        $texts[1] | Should -Be 'error NU1301'
+        $texts[2] | Should -Match '"status":"ok"'
+        (Read-CallLog $log).result | Should -Be $texts
+    }
+}
+
 Describe 'ConvertFrom-Verdict' {
     It 'parses the last fenced json block' {
         $text = "Thinking...`n``````json`n{""verdict"":""fail""}`n```````nFinal:`n``````json`n{""verdict"":""pass"",""criteria"":[{""criterion"":""c"",""met"":true,""evidence"":""e""}],""failSignals"":[],""summary"":""ok""}`n``````"

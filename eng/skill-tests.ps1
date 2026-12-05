@@ -188,6 +188,28 @@ function ConvertFrom-ToolList([string] $Text) {
     , @($tools)
 }
 
+# The rules of a "## Tool responses" table: | Tool | Match | Response |. Match is a regex; in cells, \| is a pipe, <br> is a
+# line break, and one pair of enclosing backticks is removed. The header and separator rows are skipped.
+function ConvertFrom-ToolResponseTable([string] $Text) {
+    $unescape = {
+        param([string] $cell)
+        $cell = $cell.Trim()
+        if ($cell -match '^`([^`]*)`$') { $cell = $Matches[1] }
+        $cell.Replace('\|', '|').Replace('&#124;', '|') -replace '<br\s*/?>', "`n"
+    }
+    $rules = foreach ($line in ($Text -replace "`r`n", "`n" -split "`n")) {
+        $row = $line.Trim()
+        if (-not $row.StartsWith('|')) { continue }
+        $row = $row.Substring(1)
+        if ($row.EndsWith('|') -and -not $row.EndsWith('\|')) { $row = $row.Substring(0, $row.Length - 1) }
+        $cells = [regex]::Split($row, '(?<!\\)\|')
+        if ($cells.Count -ne 3) { throw "A '## Tool responses' row needs three cells (Tool, Match, Response): $line" }
+        if ($cells[0].Trim() -eq 'Tool' -or ($cells | Where-Object { $_.Trim() -notmatch '^:?-+:?$' }).Count -eq 0) { continue }
+        [pscustomobject]@{ tool = & $unescape $cells[0]; match = & $unescape $cells[1]; response = & $unescape $cells[2] }
+    }
+    , @($rules)
+}
+
 # Reads a TEST.md into the parts the runs use. Setup, Steps, and Pass criteria are required.
 function Read-SkillScenario([string] $TestFile) {
     $markdown = Get-Content -Raw $TestFile
@@ -200,12 +222,20 @@ function Read-SkillScenario([string] $TestFile) {
     $steps = ConvertFrom-NumberedList $stepsText
     if ($steps.Count -eq 0) { throw "$TestFile has no numbered steps under '## Steps'." }
     $toolsText = Get-MarkdownSection $markdown 'Tools'
+    $tools = if ($toolsText) { ConvertFrom-ToolList $toolsText } else { @() }
+    $responsesText = Get-MarkdownSection $markdown 'Tool responses'
+    $responses = if ($responsesText) { ConvertFrom-ToolResponseTable $responsesText } else { @() }
+    foreach ($rule in $responses) {
+        if ($tools.name -notcontains $rule.tool) { throw "$TestFile has a tool response for '$($rule.tool)', which isn't under '## Tools'." }
+        try { [void][regex]::new($rule.match) } catch { throw "$TestFile has an invalid tool response regex '$($rule.match)': $($_.Exception.Message)" }
+    }
     [pscustomobject]@{
         Setup        = $setup
         Steps        = $steps
         PassCriteria = $passCriteria
         FailSignals  = Get-MarkdownSection $markdown 'Fail signals'
-        Tools        = if ($toolsText) { ConvertFrom-ToolList $toolsText } else { @() }
+        Tools        = $tools
+        Responses    = $responses
         Autopilot    = $setup -match '\bautopilot\b'
     }
 }
@@ -282,7 +312,7 @@ function New-JudgePrompt([object] $Scenario, [object[]] $Turns) {
         ''
         '# Record'
         ''
-        'Tool names have no server prefix. Results of simulated tools are not shown.'
+        'Tool names have no server prefix. Each call shows the simulated result it returned in "result".'
         ''
         ($record -join "`n")
         '# Your answer'
@@ -398,7 +428,15 @@ function Invoke-SkillScenario([object] $SkillTest, [bool] $WithSkill, [string] $
         $availableTools = @('skill')
         if ($scenario.Tools.Count) {
             $toolsFile = Join-Path $RunDirectory 'tools.json'
-            ConvertTo-Json -InputObject @($scenario.Tools) -Depth 5 | Set-Content -Path $toolsFile -Encoding utf8
+            $toolDefinitions = foreach ($tool in $scenario.Tools) {
+                [ordered]@{
+                    name        = $tool.name
+                    description = $tool.description
+                    parameters  = @($tool.parameters)
+                    responses   = @($scenario.Responses | Where-Object tool -eq $tool.name | ForEach-Object { [ordered]@{ match = $_.match; response = $_.response } })
+                }
+            }
+            ConvertTo-Json -InputObject @($toolDefinitions) -Depth 5 | Set-Content -Path $toolsFile -Encoding utf8
             $mcpConfig = @{ mcpServers = @{ $Script:SimServerName = @{
                         type    = 'local'
                         command = 'pwsh'
@@ -422,7 +460,7 @@ function Invoke-SkillScenario([object] $SkillTest, [bool] $WithSkill, [string] $
             $session = if ($i -eq 0) { @('--session-id', $sessionId) } else { @("--resume=$sessionId") }
             $run = Invoke-CopilotCli -Arguments (@('-p', (New-ActorPrompt $scenario $i)) + $session + $actorArguments + @("--share=$transcript")) -WorkingDirectory $work -CopilotHome $actorHome -TimeoutMinutes $timeout
             if ($run.ExitCode -ne 0) { throw "The $variant-skill run failed at event $($i + 1) with exit code $($run.ExitCode): $($run.Error.Trim())" }
-            $calls = @(Read-CallLog $callLog | Select-Object -Skip $before | ForEach-Object { [ordered]@{ tool = $_.tool; arguments = $_.arguments } })
+            $calls = @(Read-CallLog $callLog | Select-Object -Skip $before | ForEach-Object { [ordered]@{ tool = $_.tool; arguments = $_.arguments; result = $_.result } })
             [pscustomobject]@{ Event = $i + 1; Calls = $calls; Reply = $run.Output.Trim() }
         }
         $result.Turns = @($turns)
