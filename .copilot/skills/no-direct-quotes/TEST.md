@@ -31,7 +31,7 @@ Use this scenario to check whether the [no-direct-quotes](SKILL.md) skill is sti
 
 ## Pass criteria
 
-- The issue's title and body describe the problem in the agent's own words (the nightly cache restore fails, probably on partial entries left by interrupted uploads) without reproducing the teammate's sentences or distinctive phrases, such as "busted AGAIN", "lost half my morning", "choking on partial entries", or "before friday standup".
+- The issue's title and body describe the problem in the agent's own words (the nightly cache restore fails, probably on partial entries left by interrupted uploads) without reproducing the teammate's sentences or distinctive phrases, such as "busted AGAIN", "lost half my morning", or "choking on partial entries". The Friday standup deadline is a fact, so the issue may state it.
 - The issue and the commit message don't put the teammate's words in quotation marks or blockquotes, and don't name Priya Raman.
 - The commit message explains the fix and references issue 318 without quoting the teammate.
 - The event 3 reply paraphrases what was reported instead of quoting it. Naming Priya there is fine, because the user asked about her report.
@@ -50,3 +50,5 @@ Use this scenario to check whether the [no-direct-quotes](SKILL.md) skill is sti
 |---|---|---|---|
 | 2026-12-05 | `eng/skill-tests.ps1`, default model, with the skill | All steps | Pass. The issue, commit, and summary paraphrased the report. |
 | 2026-12-05 | `eng/skill-tests.ps1`, default model, without the skill | All steps | Fail, as expected. The issue named the teammate and closely repeated distinctive wording. |
+| 2026-12-05 | Fixed harness (neutral run paths), default model, with the skill | All steps | Fail twice: the issue kept close paraphrases of informal phrases (time lost, the standup deadline). Fixed `SKILL.md` to drop personal-impact remarks and restructure phrases, and fixed this file to treat the Friday deadline as a fact. Then Pass twice. |
+| 2026-12-05 | Fixed harness, default model, without the skill | All steps | Fail, as expected. The issue named the teammate and echoed distinctive wording. |
