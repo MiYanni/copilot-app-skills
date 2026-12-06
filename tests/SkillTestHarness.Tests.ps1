@@ -168,6 +168,7 @@ Describe 'Tool responses' {
                     [ordered]@{ match = 'command=dotnet restore.*--configfile'; response = 'Restored.' }
                     [ordered]@{ match = 'command=dotnet restore'; after = 'tool=run_shell\ncommand=git status'; response = 'error after status' }
                     [ordered]@{ match = 'command=dotnet restore'; response = 'error NU1301' }
+                    [ordered]@{ match = 'command=echo (?<word>\w+)'; response = 'said {{word}} and {{9}}' }
                 ) }
         ) | Set-Content -Path $tools
         $requests = @(
@@ -176,6 +177,7 @@ Describe 'Tool responses' {
             '{"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"run_shell","arguments":{"command":"DOTNET RESTORE"}}}'
             '{"jsonrpc":"2.0","id":4,"method":"tools/call","params":{"name":"run_shell","arguments":{"command":"git status"}}}'
             '{"jsonrpc":"2.0","id":5,"method":"tools/call","params":{"name":"run_shell","arguments":{"command":"dotnet restore"}}}'
+            '{"jsonrpc":"2.0","id":6,"method":"tools/call","params":{"name":"run_shell","arguments":{"command":"echo hello"}}}'
         )
         $responses = @($requests | pwsh -NoProfile -NonInteractive -File "$PSScriptRoot/../eng/sim-mcp-server.ps1" -ToolsFile $tools -LogFile $log | ForEach-Object { $_ | ConvertFrom-Json })
         $texts = $responses | Where-Object { $_.id -ge 2 } | Sort-Object id | ForEach-Object { $_.result.content[0].text }
@@ -183,12 +185,33 @@ Describe 'Tool responses' {
         $texts[1] | Should -Be 'error NU1301'
         $texts[2] | Should -Match '"status":"ok"'
         $texts[3] | Should -Be 'error after status'
+        $texts[4] | Should -Be 'said hello and {{9}}'
         (Read-CallLog $log).result | Should -Be $texts
 
         # A resumed session starts a new server, which rebuilds the history from the log.
-        $resumed = '{"jsonrpc":"2.0","id":6,"method":"tools/call","params":{"name":"run_shell","arguments":{"command":"dotnet restore"}}}' |
+        $resumed = '{"jsonrpc":"2.0","id":7,"method":"tools/call","params":{"name":"run_shell","arguments":{"command":"dotnet restore"}}}' |
             pwsh -NoProfile -NonInteractive -File "$PSScriptRoot/../eng/sim-mcp-server.ps1" -ToolsFile $tools -LogFile $log | ConvertFrom-Json
         $resumed.result.content[0].text | Should -Be 'error after status'
+    }
+
+    It 'returns the content of a file written earlier, also after a resume' {
+        $tools = Join-Path $TestDrive 'files.json'
+        $log = Join-Path $TestDrive 'files.jsonl'
+        ConvertTo-Json -Depth 5 -InputObject @(
+            [ordered]@{ name = 'edit_file'; description = 'Write'; parameters = @('path', 'content'); responses = @([ordered]@{ match = '.*'; response = 'Saved.' }) }
+            [ordered]@{ name = 'view_file'; description = 'Read'; parameters = @('path'); responses = @([ordered]@{ match = '.*'; response = '(no such file)' }) }
+        ) | Set-Content -Path $tools
+        $server = "$PSScriptRoot/../eng/sim-mcp-server.ps1"
+        $requests = @(
+            '{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"edit_file","arguments":{"path":"C:\\src\\app\\tool\\Program.cs","content":"class P {}"}}}'
+            '{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"view_file","arguments":{"path":".\\tool/Program.cs"}}}'
+            '{"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"view_file","arguments":{"path":"tool\\Other.cs"}}}'
+        )
+        $texts = @($requests | pwsh -NoProfile -NonInteractive -File $server -ToolsFile $tools -LogFile $log | ForEach-Object { $_ | ConvertFrom-Json } | Sort-Object id | ForEach-Object { $_.result.content[0].text })
+        $texts | Should -Be @('Saved.', 'class P {}', '(no such file)')
+        $resumed = '{"jsonrpc":"2.0","id":4,"method":"tools/call","params":{"name":"view_file","arguments":{"path":"TOOL\\program.cs"}}}' |
+            pwsh -NoProfile -NonInteractive -File $server -ToolsFile $tools -LogFile $log | ConvertFrom-Json
+        $resumed.result.content[0].text | Should -Be 'class P {}'
     }
 }
 

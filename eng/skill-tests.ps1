@@ -419,10 +419,15 @@ function Invoke-SkillScenario([object] $SkillTest, [bool] $WithSkill, [string] $
     try {
         $timeout = if ($env:SKILL_TESTS_TURN_TIMEOUT_MINUTES) { [int]$env:SKILL_TESTS_TURN_TIMEOUT_MINUTES } else { 20 }
         $scenario = Read-SkillScenario $SkillTest.TestFile
-        $actorHome = Join-Path $RunDirectory 'actor-home'
-        $judgeHome = Join-Path $RunDirectory 'judge-home'
-        $work = Join-Path $RunDirectory 'work'
-        New-Item -ItemType Directory -Force -Path $actorHome, $judgeHome, $work | Out-Null
+        # The actor and judge work in folders whose paths don't name the skill or the variant, so neither can tell which
+        # run it is from a path. The run directory keeps the logs and results for people.
+        $sandbox = Join-Path ([IO.Path]::GetTempPath()) ('st-' + [guid]::NewGuid().ToString('N').Substring(0, 12))
+        $result | Add-Member -NotePropertyName Sandbox -NotePropertyValue $sandbox
+        $actorHome = Join-Path $sandbox 'home'
+        $judgeDirectory = Join-Path $sandbox 'judge'
+        $judgeHome = Join-Path $judgeDirectory 'home'
+        $work = Join-Path $sandbox 'work'
+        New-Item -ItemType Directory -Force -Path $RunDirectory, $actorHome, $judgeHome, $work | Out-Null
         if ($WithSkill) {
             Copy-Item -Path $SkillTest.Directory -Destination (Join-Path $actorHome "skills\$($SkillTest.Name)") -Recurse
             # The run must not see the expected behavior, so only SKILL.md (and any helper files) go in; TEST.md stays out.
@@ -471,16 +476,19 @@ function Invoke-SkillScenario([object] $SkillTest, [bool] $WithSkill, [string] $
         }
         $result.Turns = @($turns)
 
-        $judgePromptFile = Join-Path $RunDirectory 'judge-prompt.md'
+        $judgePromptFile = Join-Path $judgeDirectory 'prompt.md'
         New-JudgePrompt $scenario $result.Turns | Set-Content -Path $judgePromptFile -Encoding utf8
-        $judgeArguments = @('-p', "Read the file $judgePromptFile with the view tool and follow its instructions exactly.") + (Get-CommonCopilotArguments) + @('--available-tools', 'view', "--add-dir=$RunDirectory")
-        $judge = Invoke-CopilotCli -Arguments $judgeArguments -WorkingDirectory $RunDirectory -CopilotHome $judgeHome -TimeoutMinutes $timeout
+        Copy-Item $judgePromptFile (Join-Path $RunDirectory 'judge-prompt.md')
+        $judgeArguments = @('-p', "Read the file $judgePromptFile with the view tool and follow its instructions exactly.") + (Get-CommonCopilotArguments) + @('--available-tools', 'view', "--add-dir=$judgeDirectory")
+        $judge = Invoke-CopilotCli -Arguments $judgeArguments -WorkingDirectory $judgeDirectory -CopilotHome $judgeHome -TimeoutMinutes $timeout
         Set-Content -Path (Join-Path $RunDirectory 'judge-output.md') -Value $judge.Output -Encoding utf8
         if ($judge.ExitCode -ne 0) { throw "The judge run failed with exit code $($judge.ExitCode): $($judge.Error.Trim())" }
         $result.Verdict = ConvertFrom-Verdict $judge.Output
         $result.Verdict | ConvertTo-Json -Depth 10 | Set-Content -Path (Join-Path $RunDirectory 'verdict.json') -Encoding utf8
     } catch {
         $result.Error = $_.Exception.Message
+    } finally {
+        if ($result.PSObject.Properties.Name -contains 'Sandbox') { Remove-Item -Recurse -Force $result.Sandbox -ErrorAction SilentlyContinue }
     }
     $result
 }
