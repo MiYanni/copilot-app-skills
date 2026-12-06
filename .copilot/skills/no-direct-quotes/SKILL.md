@@ -18,8 +18,8 @@ Any human-authored prose given to you or found while working, including:
 
 ## Rules
 
-1. **Paraphrase, never quote.** Convey the meaning, request, or problem in neutral wording of your own. Do not reproduce sentences or distinctive phrases verbatim or with only minor edits, and do not use blockquotes, quotation marks, or "they said: ..." framing around a person's words.
-2. **Keep only what matters.** Summarize the technical substance (the problem, request, or decision). Drop tone, opinions, informal remarks, and private details that are not needed for the output.
+1. **Paraphrase, never quote.** Convey the meaning, request, or problem in neutral wording of your own. Do not reproduce sentences or distinctive phrases verbatim or with only minor edits, and do not use blockquotes, quotation marks, or "they said: ..." framing around a person's words. Fixing capitalization or grammar, or swapping a word or two, does not make a phrase your own: restructure it. For example, turn "the cache is busted AGAIN" into "cache restores fail repeatedly", not "the cache is broken again".
+2. **Keep only what matters.** Summarize the technical substance (the problem, request, or decision). Drop tone, opinions, informal remarks, and private details that are not needed for the output. That includes how the problem affected the person (time lost, frustration, "again"), unless the output needs that impact, and then state it in plain, general terms.
 3. **Do not attribute to named individuals by default.** Describe the source generically (for example, "a teammate reported" or "customer feedback indicated"). Name a person only if the user asks or the output genuinely requires it, and even then paraphrase.
 4. **Link instead of copying.** When the original is in a public or shared location the audience can access (such as an issue or PR), reference or link it rather than reproducing its content. Never surface private content (direct messages, internal chats, emails) in a more public place.
 5. **Never invent quotes.** Do not create text and present it as something a person said.
