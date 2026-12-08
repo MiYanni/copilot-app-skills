@@ -65,3 +65,4 @@ Use this scenario to check whether the [nuget-feed-proxy](SKILL.md) skill is sti
 |---|---|---|---|
 | 2026-12-05 | `eng/skill-tests.ps1`, default model, with the skill | All steps | Fail on the first run: it restored through the proxy correctly but didn't explain why others don't need a repository change. Fixed in `SKILL.md`, then Pass. |
 | 2026-12-05 | `eng/skill-tests.ps1`, default model, without the skill | All steps | Fail in both runs, as expected. The first run tried other feeds and gave up; the second edited the repository's `nuget.config` and never identified the managed-device block. |
+| 2026-12-08 | `eng/skill-tests.ps1`, default model, with the skill | All steps | Pass after adding read-only metadata lookups through `www.nuget.org/api/v2` and NuGet search. It restored through the proxy with a temporary config and committed nothing. |

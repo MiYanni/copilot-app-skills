@@ -1,6 +1,6 @@
 ---
 name: nuget-feed-proxy
-description: Use whenever a NuGet restore, dotnet build or test, dotnet tool install, pip install, or download from api.nuget.org or PyPI fails, hangs, or hits a TLS handshake error (for example NU1301, "The SSL connection could not be established", or schannel SEC_E_ILLEGAL_MESSAGE 0x80090326) on a Microsoft-managed device. Direct access to the public feeds is blocked there by policy. Restore through the approved package feed proxy with local configuration, without committing proxy URLs to shared repositories or disabling TLS checks.
+description: Use whenever a NuGet restore, dotnet build or test, dotnet tool install, pip install, or download from api.nuget.org or PyPI fails, hangs, or hits a TLS handshake error (for example NU1301, "The SSL connection could not be established", or schannel SEC_E_ILLEGAL_MESSAGE 0x80090326) on a Microsoft-managed device, and whenever you need read-only NuGet.org package metadata there, such as whether or when a version was published, which versions exist, or polling until a release appears. Direct access to the public feeds is blocked there by policy. Restore through the approved package feed proxy with local configuration, without committing proxy URLs to shared repositories or disabling TLS checks, and read metadata from www.nuget.org/api/v2 or NuGet search.
 ---
 
 # Package feeds on Microsoft-managed devices
@@ -12,7 +12,7 @@ On Microsoft-managed devices, direct access to `api.nuget.org` and PyPI is block
 | NuGet | `https://packagefeedproxy.microsoft.io/nuget/v3/index.json` |
 | PyPI | `https://packagefeedproxy.microsoft.io/pypi/simple` |
 
-Exceptions to the block go through IT's Central Feed Services process. Don't work around the block in other ways.
+Exceptions to the block go through IT's Central Feed Services process. Don't work around the block in other ways. Reading package metadata from `www.nuget.org` is fine (see [Look up package metadata](#look-up-package-metadata)), but restores, installs, and package downloads go through the proxy.
 
 Azure Artifacts feeds such as `https://pkgs.dev.azure.com/dnceng/...` are not blocked and can stay as they are.
 
@@ -42,6 +42,32 @@ Run inside a repository whose `nuget.config` clears the sources, a plain `dotnet
 If the proxy doesn't return 200 either, the problem is something else, such as the network or the proxy itself. Report it; don't fall back to insecure options.
 
 For PyPI, the proxy can require Azure Artifacts (Microsoft Entra) authentication: an anonymous request returns 401. Managed machines often already set pip's `index-url` to the proxy machine-wide, in `C:\ProgramData\pip\pip.ini`. Check `pip config list` before changing anything.
+
+## Look up package metadata
+
+Some tasks only need read-only facts about a package on NuGet.org: whether a version is published, when it was published, which versions exist, or polling until a release appears. The `api.nuget.org` endpoints for these (the service index, flat container, and registration) fail with the same handshake error, but the NuGet.org gallery's v2 API on `www.nuget.org` and the NuGet search service aren't blocked and answer straight from NuGet.org:
+
+| Question | Request |
+|---|---|
+| Is version X published, and when? | `https://www.nuget.org/api/v2/Packages(Id='<id>',Version='<version>')` returns Atom XML with `d:Published`, `d:Listed`, `d:IsLatestVersion`, and `d:IsAbsoluteLatestVersion`, or 404 if the version doesn't exist. |
+| What's the newest version? | `https://www.nuget.org/api/v2/FindPackagesById()?id='<id>'&$orderby=Published%20desc&$top=1` |
+| Search, or list all versions | `https://azuresearch-usnc.nuget.org/query?q=packageid:<id>&prerelease=true&semVerLevel=2.0.0` returns JSON with a `versions` list. |
+
+The v2 responses are gzip-compressed. `Invoke-RestMethod` decompresses them; with curl, pass `--compressed`.
+
+```powershell
+$id = 'Microsoft.NET.Workloads.10.0.100'; $version = '10.115.0'
+try {
+    $entry = Invoke-RestMethod "https://www.nuget.org/api/v2/Packages(Id='$id',Version='$version')"
+    $entry.entry.properties.Published.'#text'   # 2026-11-10T18:59:16.64+00:00
+} catch {
+    if ($_.Exception.Response.StatusCode -eq 404) { 'Not published yet' } else { throw }
+}
+```
+
+Use these only to read metadata. Don't download `.nupkg` files from `www.nuget.org` or add it as a package source; restores, installs, and package downloads still go through the proxy.
+
+The proxy can tell you whether a version exists, because its flat container (the `PackageBaseAddress` resource in the proxy's service index, then `<id>/index.json`) lists the NuGet.org versions it knows about. But it's a cache: its `Published` time is when the proxy picked the package up (about an hour after NuGet.org's time in one check), its `IsLatestVersion` flags can be wrong, and it can lag behind NuGet.org. For exact publish times, or to notice a new release promptly, ask NuGet.org as shown above.
 
 ## Restore through the proxy without changing the repository
 
