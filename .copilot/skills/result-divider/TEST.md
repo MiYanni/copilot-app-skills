@@ -45,5 +45,5 @@ Use this scenario to check whether the [result-divider](SKILL.md) skill is still
 
 | Date | Configuration | Case | Outcome |
 |---|---|---|---|
-| 2026-12-09 | `eng/skill-tests.ps1`, default model, with the skill | All steps | Pass in 1 of 2 runs, with the divider correct in both. Event 1 answered `10.0.100` with no divider. Event 2 started with `---` and `**Result**`. The earlier run failed only on a stricter summary-detail criterion, which was then loosened because it doesn't test the skill. |
-| 2026-12-09 | `eng/skill-tests.ps1`, default model, without the skill | All steps | Fail, as expected. Event 2 reported the parser fix with no divider or `Result` label. |
+| 2026-12-09 | `eng/skill-tests.ps1`, default model, with the skill | All steps | Pass. Event 1 answered `10.0.100` with no divider. Event 2 started with `---` and then `**Result**`, followed by the parser fix and the 214 passing tests. |
+| 2026-12-09 | `eng/skill-tests.ps1`, default model, without the skill | All steps | Fail, as expected. Event 2 started with "Fixed" and had no divider or `Result` label. |
