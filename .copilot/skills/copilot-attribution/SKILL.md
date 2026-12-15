@@ -1,6 +1,6 @@
 ---
 name: copilot-attribution
-description: Use whenever composing, publishing, or editing external interactions on the user's behalf. Omit attribution for titles and commands, prefix commit subjects inline on every host including GitHub and Azure DevOps (AzDO), and require a Copilot attribution line for other messages.
+description: Use whenever composing, publishing, or editing external interactions on the user's behalf, including PR review summaries, each inline review comment, and review replies. Apply this skill alongside any other skill's AI-disclosure instructions; a separate disclosure does not replace Copilot attribution. Omit attribution for titles and commands, prefix commit subjects inline on every host including GitHub and Azure DevOps (AzDO), and require a Copilot attribution line for other messages.
 ---
 
 # Copilot attribution
@@ -18,7 +18,8 @@ Choose the attribution format based on the intended interaction, in this order:
 ```
 
 - Place a newline immediately after the marker; the actual message body starts on the next line.
-- Apply this standalone line to PR and issue descriptions, non-command comments, inline review comments and replies, and analogous external communications.
+- Apply this standalone line to PR and issue descriptions, non-command comments, PR review summaries, each inline review comment, review replies, and analogous external communications.
+- Follow other applicable AI-disclosure instructions as well. Keep any separate disclosure in the body; it does not replace the first-line marker. When staging or submitting a PR review, check the text of the summary and each inline comment separately, even if a single tool call sends them together.
 - Do not add spaces, Markdown formatting, or other text before or on the marker line.
 - Preserve the message's substance, formatting, links, references, and required commit trailers.
 - When editing an existing interaction, use the appropriate format above exactly once rather than adding a duplicate prefix. Remove an existing attribution header from commands, and replace a standalone commit header with the inline prefix.
