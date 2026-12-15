@@ -1,5 +1,11 @@
 # copilot-app-skills
-Reusable skills for the GitHub Copilot app.
+Reusable skills and personal instructions for the GitHub Copilot app.
+
+## Personal instructions
+
+[.copilot/copilot-instructions.md](.copilot/copilot-instructions.md) holds standing instructions that Copilot reads at the start of every session, in every repository. Unlike a skill, it doesn't depend on Copilot deciding to load it. It currently contains the result divider rule: when more than five intermediate messages come before Copilot's final reply, that reply starts with `---` and a bold **Result** label. The rule is also in the [result-divider](.copilot/skills/result-divider/SKILL.md) skill, but Copilot often doesn't load that skill at the end of a turn, so the instruction makes it reliable.
+
+Install it by copying the file to `%USERPROFILE%\.copilot\copilot-instructions.md` (or `$COPILOT_HOME\copilot-instructions.md` if you set `COPILOT_HOME`). This replaces any instructions you already keep there, so merge them by hand if you have some. The Copilot app and CLI pick it up in new sessions; sessions that are already running keep the instructions they started with. In the CLI, `/instructions` lists the instruction files a session loaded.
 
 ## Personal skills
 
